@@ -53,6 +53,23 @@ STAFF_NOTIFY_PROVIDER = os.getenv("STAFF_NOTIFY_PROVIDER", "log").strip().lower(
 # enough that an abandoned claim self-heals overnight.
 HANDOFF_TTL_HOURS = float(os.getenv("HANDOFF_TTL_HOURS", "8"))
 
+# The chat model every LLM call site uses. **One setting, because Groq retires models
+# without warning** — `llama-3.3-70b-versatile` was decommissioned on 2026-08-06 and the
+# whole agent went down: every call 404'd, `safe_chat_completion` swallowed it, and the
+# bot answered every single message with its "having trouble" fallback. It looked like a
+# polite degradation rather than a total outage, which is the worst way to fail.
+#
+# It was hardcoded in two places then. Now it is one env-overridable setting, so the next
+# deprecation is a one-line change and can be done without a deploy.
+#
+# `openai/gpt-oss-120b` was chosen by testing the candidates on this project's actual
+# task (a Roman Urdu delay reply + intent classification): it was the only one that was
+# both clean and correct. `gpt-oss-20b` leaked Urdu script into a Roman-script reply,
+# `qwen3.6-27b` emitted <think> reasoning into customer-facing text, and the `compound`
+# models are agentic with built-in web browsing — unpredictable for a bot whose whole
+# thesis is deterministic behaviour.
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+
 # Phase 6 — the token Meta echoes back when it verifies the inbound webhook URL.
 #
 # Optional, and unset means the handshake behaves exactly as it did before: it echoes

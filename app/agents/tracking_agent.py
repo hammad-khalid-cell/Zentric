@@ -1,10 +1,10 @@
 from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 
-from app.core.config import GROQ_API_KEY
+from app.core.config import GROQ_API_KEY, GROQ_MODEL
 from app.services.parcel_data import find_parcel, find_parcels_by_phone
 
-MODEL = "llama-3.3-70b-versatile"
+MODEL = GROQ_MODEL
 
 
 def _build_tools(customer_id: str):
