@@ -78,8 +78,12 @@ def llm_intent(message: str) -> str:
         "You are an intent classifier for a logistics customer support system. "
         "Classify the message into exactly one of: track_order, delay_complaint, faq, unclear.\n\n"
         "IMPORTANT distinctions:\n"
-        "- track_order: the customer wants the STATUS of a SPECIFIC parcel "
-        "(e.g. 'where is my order', 'TRK12345 status', 'has my parcel arrived').\n"
+        "- track_order: the customer wants the STATUS or DETAILS of their parcel(s) — "
+        "one specific parcel OR all of them, with or without a tracking number "
+        "(e.g. 'where is my order', 'TRK12345 status', 'has my parcel arrived', "
+        "'mujhy saray parcels ki details chahiye', 'show me all my orders'). "
+        "The system looks parcels up from the customer's own phone number, so a "
+        "request with no tracking number is still track_order, NOT unclear.\n\n"
         "- faq: the customer is asking a GENERAL, how-to, or policy question, "
         "even if it mentions tracking or delivery in general "
         "(e.g. 'how do I track my parcel', 'what does COD mean', 'how do I change my address').\n"
@@ -497,7 +501,22 @@ def response_generation_node(state: AgentState) -> AgentState:
             context_parts.append("Parcel is actually on track, not delayed — reassure them.")
 
     else:
-        context_parts.append("Respond helpfully based on the message alone.")
+        # Nothing was retrieved, so the model has no facts to ground on and will invent
+        # something plausible to fill the gap. It did exactly that in a live conversation:
+        # asked the customer for an "account ID" — a concept this system has never had —
+        # and then could not help when they said they didn't have one. Stating what
+        # identifiers actually exist is what closes that hole.
+        context_parts.append(
+            "You could not determine what the customer wants. Ask them to clarify, "
+            "briefly and warmly.\n"
+            "IMPORTANT — what this system actually knows: customers are identified by "
+            "the WhatsApp number they are messaging from, and parcels by a tracking "
+            "number (format TRK12345). There are NO account IDs, order numbers, "
+            "customer IDs, reference codes, emails or passwords. Never ask the customer "
+            "for one and never imply the company issues them. If you need to identify a "
+            "parcel, ask for the tracking number — and if they don't have it, tell them "
+            "their parcels can be looked up from this number and offer to list them."
+        )
 
     # Last, so the instruction sits after the untrusted customer message rather than
     # before it — same ordering the situation notes above already rely on.
