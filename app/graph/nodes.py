@@ -23,6 +23,7 @@ from app.core.handoffs import (
 )
 from app.core.staff_notifier import notify_staff
 from datetime import date
+from app.core.language_detect import detect_language, has_language_signal
 from app.core.memory_store import get_session, save_session
 
 logger = logging.getLogger(__name__)
@@ -78,8 +79,12 @@ def llm_intent(message: str) -> str:
         "You are an intent classifier for a logistics customer support system. "
         "Classify the message into exactly one of: track_order, delay_complaint, faq, unclear.\n\n"
         "IMPORTANT distinctions:\n"
-        "- track_order: the customer wants the STATUS of a SPECIFIC parcel "
-        "(e.g. 'where is my order', 'TRK12345 status', 'has my parcel arrived').\n"
+        "- track_order: the customer wants the STATUS or DETAILS of their parcel(s) — "
+        "one specific parcel OR all of them, with or without a tracking number "
+        "(e.g. 'where is my order', 'TRK12345 status', 'has my parcel arrived', "
+        "'mujhy saray parcels ki details chahiye', 'show me all my orders'). "
+        "The system looks parcels up from the customer's own phone number, so a "
+        "request with no tracking number is still track_order, NOT unclear.\n\n"
         "- faq: the customer is asking a GENERAL, how-to, or policy question, "
         "even if it mentions tracking or delivery in general "
         "(e.g. 'how do I track my parcel', 'what does COD mean', 'how do I change my address').\n"
@@ -497,7 +502,35 @@ def response_generation_node(state: AgentState) -> AgentState:
             context_parts.append("Parcel is actually on track, not delayed — reassure them.")
 
     else:
-        context_parts.append("Respond helpfully based on the message alone.")
+        # Nothing was retrieved, so the model has no facts to ground on and will invent
+        # something plausible to fill the gap. It did exactly that in a live conversation:
+        # asked the customer for an "account ID" — a concept this system has never had —
+        # and then could not help when they said they didn't have one. Stating what
+        # identifiers actually exist is what closes that hole.
+        context_parts.append(
+            "You could not determine what the customer wants. Ask them to clarify, "
+            "briefly and warmly.\n"
+            "IMPORTANT — what this system actually knows: customers are identified by "
+            "the WhatsApp number they are messaging from, and parcels by a tracking "
+            "number (format TRK12345). There are NO account IDs, order numbers, "
+            "customer IDs, reference codes, emails or passwords. Never ask the customer "
+            "for one and never imply the company issues them. If you need to identify a "
+            "parcel, ask for the tracking number — and if they don't have it, tell them "
+            "their parcels can be looked up from this number and offer to list them."
+        )
+
+    # A bare tracking number has no language to mirror, so "reply in the customer's
+    # language" gives the model nothing and it defaults to English — which put one
+    # English reply in the middle of an otherwise Roman Urdu conversation. Fall back to
+    # the language they were last seen using. Only when the current message is silent on
+    # it: a message that does carry a language still wins, so switching is followed.
+    if not has_language_signal(state["user_message"]) and state.get("session_language"):
+        spoken = "Roman Urdu" if state["session_language"] == "roman_urdu" else "English"
+        context_parts.append(
+            f"Note: this message (a tracking number) carries no language of its own. "
+            f"This customer has been speaking {spoken} in this conversation — reply in "
+            f"{spoken}, not whatever the parcel data happens to be written in."
+        )
 
     # Last, so the instruction sits after the untrusted customer message rather than
     # before it — same ordering the situation notes above already rely on.
@@ -535,8 +568,15 @@ def memory_load_node(state: AgentState) -> AgentState:
     session = get_session(state["customer_id"])
     if session:
         state["pending_clarification"] = session.get("pending_clarification")
+        # The language the customer was last seen speaking. Used only when the current
+        # message carries no language of its own (a bare tracking number), so a reply
+        # never switches to English mid-conversation just because the customer sent an
+        # identifier. Sticky, not locked: a message with a clear language overrides it,
+        # so a customer who switches is still followed.
+        state["session_language"] = session.get("language")
     else:
         state["pending_clarification"] = None
+        state["session_language"] = None
 
     # Proactive loop: is this customer mid-intervention (we sent a proactive message
     # and are awaiting their reply)? If so, their reply is routed to the corrective
@@ -548,6 +588,12 @@ def memory_load_node(state: AgentState) -> AgentState:
 
 
 def memory_save_node(state: AgentState) -> AgentState:
+    # Only record a language the customer actually demonstrated — writing one for a
+    # bare tracking number would overwrite a real Roman Urdu session with a guess.
+    if has_language_signal(state["user_message"]):
+        save_session(state["customer_id"],
+                     {"language": detect_language(state["user_message"])})
+
     if state.get("clarification_needed"):
         # We're now waiting on the customer — remember what we asked
         parcel = state.get("retrieved_data")

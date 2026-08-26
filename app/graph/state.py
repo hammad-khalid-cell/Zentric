@@ -37,6 +37,12 @@ class AgentState(TypedDict):
     # NEW — memory/context
     pending_clarification: Optional[dict]   # what we're waiting on the customer to answer
     session_loaded: Optional[bool]
+    # The language this customer was last *seen* using ('roman_urdu' | 'english' | None).
+    # Read only when the current message carries no language of its own — a bare tracking
+    # number — so a reply never drops to English mid-conversation just because the
+    # customer sent an identifier. Sticky rather than locked: any message with a clear
+    # language overwrites it, so a customer who switches is still mirrored.
+    session_language: Optional[str]
 
     escalation_reason: Optional[str]
 

@@ -645,6 +645,11 @@
     still_failed: { tone: "critical", icon: "✕" },
     open: { tone: "warning", icon: "!" },
     requested: { tone: "warning", icon: "!" },
+    // Phase 6 notification failures. `retrying` is a transient blip that resolves
+    // itself; `dead` means a customer will never be told about their delay unless
+    // someone acts, which is the most serious thing this feed can carry.
+    retrying: { tone: "warning", icon: "↻" },
+    dead: { tone: "critical", icon: "✕" },
   };
 
   function statusCell(status) {
@@ -1223,6 +1228,22 @@
     startPolling();
   }
 
+  /** Turn a failed sign-in into a message that points at the actual fault. */
+  function gateError(error) {
+    if (error.status === 401) return "That token was rejected.";
+    if (error.status === 503) {
+      return "DASHBOARD_TOKEN is not set on the server — the ops API is closed.";
+    }
+    if (!error.status) {
+      return "Could not reach the server. Is it running on this address?";
+    }
+    if (error.status >= 500) {
+      return `The server could not answer (HTTP ${error.status}) — your token is not the problem. `
+           + `Check the server log; a database it cannot reach is the usual cause.`;
+    }
+    return `Sign-in failed (HTTP ${error.status}).`;
+  }
+
   $("gate-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const token = $("token-input").value.trim();
@@ -1239,9 +1260,11 @@
       start();
     } catch (error) {
       state.token = "";
-      $("gate-error").textContent = error.status === 503
-        ? "DASHBOARD_TOKEN is not set on the server — the ops API is closed."
-        : "That token was rejected.";
+      // Only a 401 is actually about the credential. This used to report *every*
+      // failure as a rejected token, so a database outage — which makes the
+      // validating read return 500 — sent the reader off to check their .env while
+      // the real fault was server-side. Say which of the two it is.
+      $("gate-error").textContent = gateError(error);
     }
   });
 

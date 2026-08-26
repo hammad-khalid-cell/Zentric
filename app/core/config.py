@@ -53,6 +53,53 @@ STAFF_NOTIFY_PROVIDER = os.getenv("STAFF_NOTIFY_PROVIDER", "log").strip().lower(
 # enough that an abandoned claim self-heals overnight.
 HANDOFF_TTL_HOURS = float(os.getenv("HANDOFF_TTL_HOURS", "8"))
 
+# The chat model every LLM call site uses. **One setting, because Groq retires models
+# without warning** — `llama-3.3-70b-versatile` was decommissioned on 2026-08-06 and the
+# whole agent went down: every call 404'd, `safe_chat_completion` swallowed it, and the
+# bot answered every single message with its "having trouble" fallback. It looked like a
+# polite degradation rather than a total outage, which is the worst way to fail.
+#
+# It was hardcoded in two places then. Now it is one env-overridable setting, so the next
+# deprecation is a one-line change and can be done without a deploy.
+#
+# `openai/gpt-oss-120b` was chosen by testing the candidates on this project's actual
+# task (a Roman Urdu delay reply + intent classification): it was the only one that was
+# both clean and correct. `gpt-oss-20b` leaked Urdu script into a Roman-script reply,
+# `qwen3.6-27b` emitted <think> reasoning into customer-facing text, and the `compound`
+# models are agentic with built-in web browsing — unpredictable for a bot whose whole
+# thesis is deterministic behaviour.
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+
+# Phase 6 — the token Meta echoes back when it verifies the inbound webhook URL.
+#
+# Optional, and unset means the handshake behaves exactly as it did before: it echoes
+# `hub.challenge` to anyone who asks. That is a deliberate default rather than an
+# oversight — the endpoint is harmless while `WHATSAPP_PROVIDER=mock` (it returns a
+# string the caller already supplied and touches nothing), and requiring a token by
+# default would break the local simulator and every existing test for no gain today.
+# Set it in Phase 7, when the URL is public and Meta is the only caller that should
+# succeed. The *signature* check on inbound POSTs (X-Hub-Signature-256) is separate and
+# genuinely Phase 7 work: it needs the App Secret, and implementing HMAC now with no
+# real signature to verify against would only test the implementation against itself.
+WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN")
+
+# Phase 6 — the proactive worker (app/tools/worker.py).
+#
+# Defaults to OFF, deliberately. Every other optional setting here defaults to the
+# useful value; this one defaults to inert, because it is the only setting that makes
+# the system *send messages on a timer with nobody watching*. Pulling this branch must
+# not quietly start doing that — and in Phase 7 those sends become real Meta quota
+# against the number reserved for the live defense.
+PROACTIVE_SCAN_ENABLED = os.getenv("PROACTIVE_SCAN_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+PROACTIVE_SCAN_INTERVAL_SECONDS = int(os.getenv("PROACTIVE_SCAN_INTERVAL_SECONDS", "300"))
+
+# Ceiling on sends per scan. Blast-radius control rather than throttling: if a bad
+# migration or a clock problem suddenly makes a thousand parcels look overdue, this is
+# what stops the worker messaging all thousand of them before anyone notices. 0 or unset
+# means no cap, which is the reasonable default while the channel is the mock one.
+_max_sends = int(os.getenv("PROACTIVE_MAX_SENDS_PER_RUN", "0"))
+PROACTIVE_MAX_SENDS_PER_RUN = _max_sends if _max_sends > 0 else None
+
 # Business-hours window (used for the after-hours-coverage % metric). Simplistic v1:
 # a single hour-of-day window, no weekend/day-of-week distinction.
 BUSINESS_HOURS_TIMEZONE = os.getenv("BUSINESS_HOURS_TIMEZONE", "Asia/Karachi")
