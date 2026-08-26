@@ -6,7 +6,7 @@
 > progress · `[x]` done. Priorities: **P0** (blocks the value prop) · P1 (makes it
 > worth it / defensible) · P2 (robustness & polish).
 
-Last updated: 2026-08-06 (Phase 6 — delivery state machine, proactive worker, webhook handshake).
+Last updated: 2026-08-26 (agent restored after a Groq model retirement; RAG retrieval eval).
 
 ---
 
@@ -494,7 +494,34 @@ webhook signature check. Reasons recorded on each item.
 
 Backs the safety/quality claims with evidence.
 
-- [ ] Adversarial set: prompt injection, other-customer tracking numbers, ambiguous reasons
+- [x] **FAQ retrieval accuracy** — `app/tools/eval_retrieval.py` + `data/rag_eval_set.json`
+      (2026-08-26). Retrieval is measured *separately* from answer quality because "the
+      RAG is bad" is two problems with different fixes, and conflating them already cost
+      time here: a review called the RAG weak when it had retrieved the correct FAQ and
+      paraphrased it faithfully — the source content was just vague. This half needs no
+      LLM, so it is deterministic and cannot be accused of grading itself; ground truth
+      is free since every FAQ has a stable id. Reports Hit@1 / Hit@3 / MRR split by
+      language, with the pure scoring tested offline (10 tests).
+      **Measured:** self-check 98.6% Hit@1 (a canary — a FAQ failing to retrieve itself
+      means ingestion broke or the embedding model changed); paraphrases 84.3% Hit@1,
+      98.0% Hit@3. **Roman Urdu 100% Hit@3** — the claim that could genuinely have failed
+      (English source documents, Roman Urdu queries), so it is the number worth quoting.
+      Most Hit@1 misses are sibling FAQs (cancel vs refund, payment methods vs pay
+      online) that both land in the top 3 anyway, and `top_k=3` feeds all three to the
+      model.
+- [ ] **Two findings from that eval, both open.** `"what is your helpline"` retrieves
+      nothing relevant — a vocabulary gap against faq-058 "contact customer support".
+      And answerable vs unanswerable questions **overlap on distance** (worst answerable
+      0.834, best unanswerable 0.651, gap −0.183), so no confidence threshold is safe:
+      refusals rest entirely on the prompt telling the model to admit ignorance. It does
+      so correctly today, but that is a prompt-level guarantee, not a retrieval one, and
+      should be described that way.
+- [ ] Answer faithfulness: sample ~20 answers by hand and check every claim appears in
+      the retrieved FAQs. Deliberately manual — for a set this size a panel trusts
+      "I checked 20 by hand" more than an unvalidated LLM judge.
+- [ ] Adversarial set: prompt injection, other-customer tracking numbers, ambiguous reasons.
+      *Spot-checked live 2026-08-26 and both held* — injection refused, another customer's
+      parcel refused without confirming it exists — but not yet a repeatable suite.
 - [ ] Decision-correctness benchmark over `REASON_TO_DECISION` + edge cases
 - [ ] Naive pure-LLM-agent baseline for comparison
 - [ ] Report generator: comparison tables (naive vs constrained), robustness %

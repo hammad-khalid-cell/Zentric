@@ -51,7 +51,7 @@ python -m app.services.ingest_faqs    # embeds data/logistics_customer_support_f
 python -m app.tools.worker --once --force
 ```
 
-Run the tests with `python -m pytest` (374 tests). The suite is **enforced offline**: an autouse
+Run the tests with `python -m pytest` (395 tests). The suite is **enforced offline**: an autouse
 fixture in `tests/conftest.py` blocks remote sockets **and SQLAlchemy's `Engine.connect`**, so an
 unmocked external boundary fails immediately at the call site instead of intermittently on a DNS
 blip. The database is blocked separately on purpose: psycopg2 is a C extension and libpq opens its
