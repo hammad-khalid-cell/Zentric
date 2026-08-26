@@ -28,3 +28,25 @@ def detect_language(text: str) -> str:
         if pattern.search(text):
             return "roman_urdu"
     return "english"
+
+
+# A tracking number is the one thing customers routinely send on its own, and it is
+# language-neutral by construction.
+_TRACKING_TOKEN = re.compile(r"\b[A-Z]{2,5}\d{4,10}\b", re.IGNORECASE)
+_WORD = re.compile(r"[A-Za-z]{2,}")
+
+
+def has_language_signal(text: str) -> bool:
+    """Does this message actually reveal which language the customer is speaking?
+
+    `detect_language` is binary and must return something, so it calls a bare tracking
+    number "english" — harmless when averaging a reach metric over thousands of rows,
+    wrong when the answer is used as an instruction to mirror a language. That is what
+    put one English reply in the middle of an otherwise Roman Urdu conversation: the
+    customer sent `trk47901`, which contains no language at all, and the model had
+    nothing to mirror.
+
+    True only when a real word survives stripping tracking numbers and digits.
+    """
+    remainder = _TRACKING_TOKEN.sub(" ", text or "")
+    return bool(_WORD.search(remainder))

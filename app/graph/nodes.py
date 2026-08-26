@@ -23,6 +23,7 @@ from app.core.handoffs import (
 )
 from app.core.staff_notifier import notify_staff
 from datetime import date
+from app.core.language_detect import detect_language, has_language_signal
 from app.core.memory_store import get_session, save_session
 
 logger = logging.getLogger(__name__)
@@ -518,6 +519,19 @@ def response_generation_node(state: AgentState) -> AgentState:
             "their parcels can be looked up from this number and offer to list them."
         )
 
+    # A bare tracking number has no language to mirror, so "reply in the customer's
+    # language" gives the model nothing and it defaults to English — which put one
+    # English reply in the middle of an otherwise Roman Urdu conversation. Fall back to
+    # the language they were last seen using. Only when the current message is silent on
+    # it: a message that does carry a language still wins, so switching is followed.
+    if not has_language_signal(state["user_message"]) and state.get("session_language"):
+        spoken = "Roman Urdu" if state["session_language"] == "roman_urdu" else "English"
+        context_parts.append(
+            f"Note: this message (a tracking number) carries no language of its own. "
+            f"This customer has been speaking {spoken} in this conversation — reply in "
+            f"{spoken}, not whatever the parcel data happens to be written in."
+        )
+
     # Last, so the instruction sits after the untrusted customer message rather than
     # before it — same ordering the situation notes above already rely on.
     if handoff_note:
@@ -554,8 +568,15 @@ def memory_load_node(state: AgentState) -> AgentState:
     session = get_session(state["customer_id"])
     if session:
         state["pending_clarification"] = session.get("pending_clarification")
+        # The language the customer was last seen speaking. Used only when the current
+        # message carries no language of its own (a bare tracking number), so a reply
+        # never switches to English mid-conversation just because the customer sent an
+        # identifier. Sticky, not locked: a message with a clear language overrides it,
+        # so a customer who switches is still followed.
+        state["session_language"] = session.get("language")
     else:
         state["pending_clarification"] = None
+        state["session_language"] = None
 
     # Proactive loop: is this customer mid-intervention (we sent a proactive message
     # and are awaiting their reply)? If so, their reply is routed to the corrective
@@ -567,6 +588,12 @@ def memory_load_node(state: AgentState) -> AgentState:
 
 
 def memory_save_node(state: AgentState) -> AgentState:
+    # Only record a language the customer actually demonstrated — writing one for a
+    # bare tracking number would overwrite a real Roman Urdu session with a guess.
+    if has_language_signal(state["user_message"]):
+        save_session(state["customer_id"],
+                     {"language": detect_language(state["user_message"])})
+
     if state.get("clarification_needed"):
         # We're now waiting on the customer — remember what we asked
         parcel = state.get("retrieved_data")
